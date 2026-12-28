@@ -1,0 +1,28 @@
+{
+  "name": "kds-ev-charger",
+  "version": "1.0.0",
+  "description": "Türkiye EV Şarj Altyapısı Bölgesel Kapasite Analizi ve Yatırım Teşvik Planlama Karar Destek Sistemi (KDS)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^4.18.2",
+    "mysql2": "^3.6.0"
+  },
+  "devDependencies": {},
+  "keywords": [
+    "decision-support-system",
+    "kds",
+    "ev-charging",
+    "nodejs",
+    "express",
+    "mysql",
+    "leaflet",
+    "chartjs"
+  ],
+  "author": "Volkan Yiğit",
+  "license": "ISC",
+  "type": "commonjs"
+}

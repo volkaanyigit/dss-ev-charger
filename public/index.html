@@ -1,0 +1,747 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Türkiye EV Şarj Altyapısı Bölgesel Kapasite Analizi ve Yatırım Teşvik Planlama KDS</title>
+    <!-- CSS Kütüphaneleri -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: #f1f5f9; margin: 0; }
+        #wrapper { display: flex; height: 100vh; overflow: hidden; }
+        #sidebar { width: 270px; background: #0f172a; color: #fff; flex-shrink: 0; display: flex; flex-direction: column; }
+        #sidebar .logo { padding: 20px; font-weight: bold; background: #0284c7; text-align: center; font-size: 1.1rem; }
+        #sidebar ul { list-style: none; padding: 0; margin: 20px 0; flex-grow: 1; }
+        #sidebar ul li a { padding: 14px 20px; color: #94a3b8; display: block; text-decoration: none; border-left: 4px solid transparent; cursor: pointer; transition: all 0.2s; }
+        #sidebar ul li a:hover, #sidebar ul li.active a { background: #1e293b; color: #fff; border-left-color: #38bdf8; }
+        #sidebar ul li a.text-warning { color: #fbbf24 !important; }
+        #sidebar ul li a.text-warning:hover { color: #fef08a !important; border-left-color: #fbbf24; }
+        #main { flex-grow: 1; padding: 20px; overflow-y: auto; height: 100vh; }
+        #map { height: 600px; border-radius: 10px; width: 100%; }
+        .card-kds { border: none; border-radius: 10px; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05); }
+        .kds-page { display: none; }
+        .kds-page.active-page { display: block; }
+
+        /* ============ GİRİŞ / KAYIT MODAL STİLLERİ ============ */
+        #authOverlay {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: linear-gradient(135deg, #0f172a 0%, #1e3a5f 100%);
+            z-index: 9999; display: flex; align-items: center; justify-content: center;
+        }
+        .auth-card {
+            background: #fff; border-radius: 16px; padding: 40px;
+            width: 100%; max-width: 420px; box-shadow: 0 25px 50px rgba(0,0,0,0.4);
+        }
+        .auth-tab-btn { cursor: pointer; border: none; background: transparent; padding: 10px 20px; border-bottom: 3px solid transparent; font-weight: 600; color: #64748b; transition: all 0.2s; }
+        .auth-tab-btn.active { color: #0284c7; border-bottom-color: #0284c7; }
+
+        /* ============ KULLANICI SIDEBAR WIDGET ============ */
+        #userSidebarSection { padding: 14px 16px; border-top: 1px solid rgba(255,255,255,0.1); font-size: 0.82rem; }
+        .user-avatar { width: 36px; height: 36px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 0.95rem; flex-shrink: 0; }
+
+        /* Özel Canlı Harita Pinleri */
+        .custom-pin {
+            display: flex; align-items: center; justify-content: center;
+            width: 26px; height: 26px; border-radius: 50%; color: #fff;
+            font-size: 11px; box-shadow: 0 2px 6px rgba(0,0,0,0.35);
+            border: 2px solid #ffffff; cursor: pointer; transition: transform 0.15s ease-in-out;
+        }
+        .custom-pin:hover { transform: scale(1.3); z-index: 1000 !important; }
+        .pin-musait { background-color: #10b981; }
+        .pin-tesla { background-color: #e82127; }
+    </style>
+</head>
+<body>
+
+<!-- ============================================================ -->
+<!-- GİRİŞ EKRANI (AUTH OVERLAY) -->
+<!-- ============================================================ -->
+<div id="authOverlay">
+    <div class="auth-card">
+        <div class="text-center mb-4">
+            <i class="fa-solid fa-charging-station fa-2x text-primary mb-2"></i>
+            <h5 class="fw-bold text-dark mb-1">VOLT-TR ENERJİ A.Ş.</h5>
+            <small class="text-muted d-block" style="line-height:1.3;">Türkiye EV Şarj Altyapısı Bölgesel Kapasite Analizi ve Yatırım Teşvik Planlama Karar Destek Sistemi</small>
+        </div>
+
+        <!-- Sekmeler: Giriş / Kayıt -->
+        <div class="d-flex border-bottom mb-4">
+            <button class="auth-tab-btn active" id="tabLoginBtn" onclick="switchAuthTab('login')">
+                <i class="fa-solid fa-right-to-bracket me-1"></i> Giriş Yap
+            </button>
+            <button class="auth-tab-btn" id="tabRegisterBtn" onclick="switchAuthTab('register')">
+                <i class="fa-solid fa-user-plus me-1"></i> Kayıt Ol
+            </button>
+        </div>
+
+        <!-- GİRİŞ FORMU -->
+        <div id="loginForm">
+            <div class="mb-3">
+                <label class="form-label small fw-bold text-muted">Kullanıcı Adı</label>
+                <input type="text" class="form-control" id="loginUser" placeholder="kullanici_adi" autocomplete="username">
+            </div>
+            <div class="mb-3">
+                <label class="form-label small fw-bold text-muted">Şifre</label>
+                <input type="password" class="form-control" id="loginPass" placeholder="••••••••" autocomplete="current-password">
+            </div>
+            <div id="loginError" class="alert alert-danger py-2 small" style="display:none;"></div>
+            <button class="btn btn-primary w-100 fw-bold" onclick="doLogin()">
+                <i class="fa-solid fa-right-to-bracket me-1"></i> Giriş Yap
+            </button>
+            <div class="mt-3 p-2 bg-light rounded text-center" style="font-size: 0.78rem; color: #64748b;">
+                <i class="fa-solid fa-circle-info me-1 text-primary"></i>
+                <strong>Yönetici:</strong> admin / admin &nbsp;|&nbsp;
+                <strong>Analist:</strong> analist / 1234
+            </div>
+        </div>
+
+        <!-- KAYIT FORMU -->
+        <div id="registerForm" style="display:none;">
+            <div class="mb-3">
+                <label class="form-label small fw-bold text-muted">Ad Soyad</label>
+                <input type="text" class="form-control" id="regAdSoyad" placeholder="Adınız Soyadınız">
+            </div>
+            <div class="mb-3">
+                <label class="form-label small fw-bold text-muted">Kullanıcı Adı</label>
+                <input type="text" class="form-control" id="regUser" placeholder="kullanici_adi" autocomplete="username">
+            </div>
+            <div class="mb-3">
+                <label class="form-label small fw-bold text-muted">Şifre</label>
+                <input type="password" class="form-control" id="regPass" placeholder="••••••••" autocomplete="new-password">
+            </div>
+            <div class="mb-3">
+                <label class="form-label small fw-bold text-muted">Sorumlu İl <span class="text-muted fw-normal">(İsteğe bağlı)</span></label>
+                <select class="form-select" id="regIl">
+                    <option value="">-- İl Seçin --</option>
+                </select>
+            </div>
+            <div id="registerError" class="alert alert-danger py-2 small" style="display:none;"></div>
+            <div id="registerSuccess" class="alert alert-success py-2 small" style="display:none;"></div>
+            <button class="btn btn-success w-100 fw-bold" onclick="doRegister()">
+                <i class="fa-solid fa-user-plus me-1"></i> Hesap Oluştur
+            </button>
+            <p class="text-muted text-center mt-2 small mb-0">
+                <i class="fa-solid fa-shield-halved me-1 text-warning"></i>
+                Yeni hesaplar <strong>Analist</strong> rolüyle oluşturulur.
+            </p>
+        </div>
+    </div>
+</div>
+
+<!-- ============================================================ -->
+<!-- ANA UYGULAMA (Giriş sonrası görünür) -->
+<!-- ============================================================ -->
+<div id="wrapper" style="display:none;">
+
+    <!-- SIDEBAR MENÜ -->
+    <div id="sidebar">
+        <div class="logo">
+            <div><i class="fa-solid fa-charging-station me-2"></i>VOLT-TR ENERJİ A.Ş.</div>
+            <div style="font-size:0.72rem; font-weight:400; opacity:0.9; margin-top:2px;">Karar Destek Sistemi</div>
+        </div>
+        <ul>
+            <li class="active" id="nav-dashboard"><a onclick="showPage('dashboard')"><i class="fa-solid fa-chart-pie me-2"></i>Genel Dashboard</a></li>
+            <li id="nav-map"><a onclick="showPage('map')"><i class="fa-solid fa-map-location-dot me-2"></i>Harita ve İstasyonlar</a></li>
+            <li id="nav-kds"><a onclick="showPage('kds')"><i class="fa-solid fa-brain me-2"></i>KDS Karar Motoru</a></li>
+            <li id="nav-whatif"><a onclick="showPage('whatif')"><i class="fa-solid fa-location-crosshairs me-2"></i>Lokasyon Simülatörü</a></li>
+            <li id="nav-admin" style="display:none;"><a onclick="showPage('admin')" class="text-warning"><i class="fa-solid fa-shield-halved me-2"></i>Yönetim Paneli <span class="badge bg-danger ms-1">Admin</span></a></li>
+        </ul>
+
+        <!-- KULLANICI PROFİL (Sidebar Altı) -->
+        <div id="userSidebarSection">
+            <!-- JS dolduracak -->
+        </div>
+    </div>
+
+    <!-- ANA İÇERİK -->
+    <div id="main">
+
+        <!-- 1. GENEL DASHBOARD SAYFASI -->
+        <div class="kds-page active-page" id="page-dashboard">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h4 class="fw-bold m-0">Genel Bakış ve Metrikler</h4>
+                <div class="d-flex align-items-center bg-white p-2 rounded shadow-sm border">
+                    <i class="fa-solid fa-filter text-primary me-2"></i>
+                    <span class="me-2 small fw-bold">Bölge Filtresi:</span>
+                    <select id="regionFilter" class="form-select form-select-sm border-0 bg-light fw-bold" style="width: 170px;" onchange="filterDashboardByRegion(this.value)">
+                        <option value="ALL">Tüm Türkiye</option>
+                        <option value="Marmara">Marmara</option>
+                        <option value="İç Anadolu">İç Anadolu</option>
+                        <option value="Ege">Ege</option>
+                        <option value="Akdeniz">Akdeniz</option>
+                        <option value="Güneydoğu Anadolu">Güneydoğu Anadolu</option>
+                        <option value="Karadeniz">Karadeniz</option>
+                        <option value="Doğu Anadolu">Doğu Anadolu</option>
+                    </select>
+                </div>
+            </div>
+
+            <!-- METRİK KARTLARI -->
+            <div class="row row-cols-1 row-cols-sm-2 row-cols-md-5 g-3 mb-3">
+                <div class="col">
+                    <div class="card card-kds p-3 bg-white border-start border-4 border-info h-100">
+                        <small class="text-muted"><i class="fa-solid fa-car-side me-1 text-info"></i>Toplam EV (Araç)</small>
+                        <h3 class="m-0 fw-bold text-info" id="statEV">0</h3>
+                    </div>
+                </div>
+                <div class="col">
+                    <div class="card card-kds p-3 bg-white border-start border-4 border-primary h-100">
+                        <small class="text-muted"><i class="fa-solid fa-gauge-high me-1 text-primary"></i>Ort. Araç / DC</small>
+                        <h3 class="m-0 fw-bold text-primary" id="statOran">0</h3>
+                    </div>
+                </div>
+                <div class="col">
+                    <div class="card card-kds p-3 bg-white border-start border-4 border-success h-100">
+                        <small class="text-muted"><i class="fa-solid fa-charging-station me-1 text-success"></i>Toplam İstasyon</small>
+                        <h3 class="m-0 fw-bold" id="statIstasyon">0</h3>
+                    </div>
+                </div>
+                <div class="col">
+                    <div class="card card-kds p-3 bg-white border-start border-4 border-warning h-100">
+                        <small class="text-muted"><i class="fa-solid fa-bolt me-1 text-warning"></i>Toplam DC Soket</small>
+                        <h3 class="m-0 fw-bold" id="statDC">0</h3>
+                    </div>
+                </div>
+                <div class="col">
+                    <div class="card card-kds p-3 bg-white border-start border-4 border-danger h-100">
+                        <small class="text-muted"><i class="fa-solid fa-triangle-exclamation me-1 text-danger"></i>Kritik İl Sayısı</small>
+                        <h3 class="m-0 fw-bold text-danger" id="statKritik">0 İL</h3>
+                    </div>
+                </div>
+            </div>
+
+            <!-- KDS ORTA DÜZEY YÖNETİCİ PLANLAMA ÖZETİ -->
+            <div class="card card-kds p-3 bg-white mb-4 border-start border-4 border-primary">
+                <div class="mb-2">
+                    <span class="fw-bold text-dark"><i class="fa-solid fa-timeline me-2 text-primary"></i>KDS Planlama Özeti</span>
+                </div>
+                <div class="row g-2 text-center" style="font-size: 0.85rem;">
+                    <div class="col-md-4">
+                        <div class="p-2 rounded bg-light border h-100 text-start">
+                            <div class="d-flex justify-content-between align-items-center mb-1">
+                                <span class="fw-bold text-muted small">MEVCUT DURUM</span>
+                                <span class="badge bg-secondary">Güncel</span>
+                            </div>
+                            <div class="h5 fw-bold text-dark mb-0" id="dashGuncelEV">0 EV</div>
+                            <div class="text-muted small" id="dashGuncelOran">Ortalama ~0 Araç / DC</div>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="p-2 rounded bg-warning bg-opacity-10 border border-warning h-100 text-start">
+                            <div class="d-flex justify-content-between align-items-center mb-1">
+                                <span class="fw-bold text-warning small">6 - 12 AY TAHMİNİ</span>
+                                <span class="badge bg-warning text-dark">+%50 EV Artışı</span>
+                            </div>
+                            <div class="h5 fw-bold text-dark mb-0" id="dashTahminiEV">0 EV</div>
+                            <div class="text-danger fw-bold small" id="dashRiskOran">Müdahalesiz ~0 Araç / DC</div>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="p-2 rounded bg-success bg-opacity-10 border border-success h-100 text-start">
+                            <div class="d-flex justify-content-between align-items-center mb-1">
+                                <span class="fw-bold text-success small">KDS YATIRIM HEDEFİ</span>
+                                <span class="badge bg-success">İdeal Denge</span>
+                            </div>
+                            <div class="h5 fw-bold text-success mb-0" id="dashGerekenDC">+0 Yeni DC</div>
+                            <div class="text-success fw-bold small">140 Araç / DC Standardı</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- YILLARA GÖRE AYLIK TALEP VE 2027 TAHMİNİ GRAFİĞİ (3 YILLIK KARŞILAŞTIRMALI) -->
+            <div class="card card-kds p-3 bg-white mb-3">
+                <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
+                    <h6 class="fw-bold m-0"><i class="fa-solid fa-chart-line me-2 text-primary"></i><span id="chartTrendTitle">Yıllara Göre Aylık EV Şarj Talebi ve 2027 Tahmini</span></h6>
+                    <span class="badge bg-light text-dark border" id="chartTrendBadge">3 Yıllık Seri + 2027 Tahmini</span>
+                </div>
+                <div style="height: 270px; position: relative;">
+                    <canvas id="chartYillikTrend"></canvas>
+                </div>
+            </div>
+
+            <!-- GRAFİKLER -->
+            <div class="row g-3 mb-3">
+                <div class="col-md-6">
+                    <div class="card card-kds p-3 bg-white h-100">
+                        <div class="d-flex justify-content-between align-items-center mb-3">
+                            <h6 class="fw-bold m-0"><i class="fa-solid fa-chart-pie me-2 text-primary"></i><span id="chartBolgeTitle">Bölgesel Soket Dağılımı</span></h6>
+                            <div class="btn-group btn-group-sm" role="group">
+                                <button type="button" class="btn btn-outline-primary active py-0 px-2 fw-bold" id="btnModeDC" onclick="setChartMode('dc')">⚡ DC Soket</button>
+                                <button type="button" class="btn btn-outline-primary py-0 px-2 fw-bold" id="btnModeEV" onclick="setChartMode('ev')">🚗 EV Araç</button>
+                            </div>
+                        </div>
+                        <div style="height: 260px; position: relative;">
+                            <canvas id="chartBolge"></canvas>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-6">
+                    <div class="card card-kds p-3 bg-white h-100">
+                        <h6 class="fw-bold mb-3"><i class="fa-solid fa-chart-column me-2 text-success"></i>Operatör Pazar Payı Dağılımı</h6>
+                        <div style="height: 260px; position: relative;">
+                            <canvas id="chartOperator"></canvas>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ALT SATIR: KDS MİNİ TABLO + ÖZET RAPOR -->
+            <div class="row g-3">
+                <div class="col-md-7">
+                    <div class="card card-kds p-3 bg-white h-100">
+                        <h6 class="fw-bold mb-3"><i class="fa-solid fa-exclamation-triangle me-2 text-warning"></i>Acil Şarj Soketi İhtiyacı Olan İller (Seçilen Bölge)</h6>
+                        <div class="table-responsive">
+                            <table class="table table-hover align-middle mb-0" style="font-size: 0.83rem;">
+                                <thead class="table-light"><tr><th>İl</th><th>Bölge</th><th>EV Sayısı</th><th>Mevcut DC</th><th>Durum</th></tr></thead>
+                                <tbody id="topKritikTable"><tr><td colspan="5" class="text-center text-muted py-2">Veriler yükleniyor...</td></tr></tbody>
+                            </table>
+                        </div>
+                        <div class="mt-3">
+                            <button class="btn btn-sm btn-outline-primary w-100 fw-bold" onclick="showPage('kds')">
+                                <i class="fa-solid fa-arrow-right me-1"></i> Detaylı KDS Karar Motoruna Git
+                            </button>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-5">
+                    <div class="card card-kds p-3 bg-white h-100 border-start border-4 border-warning">
+                        <h6 class="fw-bold mb-2"><i class="fa-solid fa-file-alt me-2 text-warning"></i>KDS Karar & Durum Raporu</h6>
+                        <div id="summaryReport" style="font-size: 0.83rem; color: #475569;">Veriler yükleniyor...</div>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+
+        <!-- 2. HARİTA SAYFASI -->
+        <div class="kds-page" id="page-map">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <div>
+                    <h4 class="fw-bold m-0"><i class="fa-solid fa-map-location-dot me-2 text-primary"></i>Türkiye İstasyon & Yoğunluk Haritası</h4>
+                    <small class="text-muted">Şarj altyapısı kapasite dağılımı, operatör yoğunluğu ve bölgesel kapsama analizi</small>
+                </div>
+                <div class="d-flex gap-2">
+                    <button class="btn btn-sm btn-outline-danger fw-bold" id="btnToggleHeat" onclick="toggleHeatmap()">
+                        <i class="fa-solid fa-fire me-1"></i> Isı Haritası (Heatmap)
+                    </button>
+                    <button class="btn btn-sm btn-outline-secondary fw-bold" onclick="resetMapView()">
+                        <i class="fa-solid fa-arrows-rotate me-1"></i> Sıfırla
+                    </button>
+                </div>
+            </div>
+
+            <!-- FİLTRE VE ARAMA ÇUBUĞU -->
+            <div class="card card-kds p-2 bg-white mb-3">
+                <div class="d-flex gap-2 align-items-center flex-wrap">
+                    <div class="flex-grow-1 position-relative">
+                        <i class="fa-solid fa-search position-absolute text-muted" style="left:10px; top:50%; transform:translateY(-50%);"></i>
+                        <input type="text" class="form-control form-control-sm ps-4" id="mapSearchInput" placeholder="İl, istasyon veya operatör ara... (İstanbul, Ankara...)" oninput="filterMapLive()">
+                    </div>
+                    <select class="form-select form-select-sm" id="mapRegionFilter" style="width:170px;" onchange="filterMapLive()">
+                        <option value="ALL">Tüm Bölgeler</option>
+                        <option value="Marmara">Marmara</option>
+                        <option value="İç Anadolu">İç Anadolu</option>
+                        <option value="Ege">Ege</option>
+                        <option value="Akdeniz">Akdeniz</option>
+                        <option value="Karadeniz">Karadeniz</option>
+                        <option value="Doğu Anadolu">Doğu Anadolu</option>
+                        <option value="Güneydoğu Anadolu">Güneydoğu Anadolu</option>
+                    </select>
+                    <select class="form-select form-select-sm" id="mapOperatorFilter" style="width:180px;" onchange="filterMapLive()">
+                        <option value="ALL">Tüm Operatörler</option>
+                        <option value="ZES">ZES</option>
+                        <option value="Trugo">Trugo</option>
+                        <option value="Eşarj">Eşarj</option>
+                        <option value="Tesla Supercharger">Tesla Supercharger</option>
+                        <option value="Voltrun">Voltrun</option>
+                        <option value="Sharz.net">Sharz.net</option>
+                    </select>
+                    <span id="mapCounterBadge" class="badge bg-primary px-3 py-2 fw-bold" style="font-size: 0.8rem;">0 İstasyon</span>
+                </div>
+            </div>
+
+            <div id="map"></div>
+
+            <!-- HARİTA SAYFASI: YILLARA GÖRE AYLIK ENERJİ TÜKETİMİ (MWh) VE 2027 TAHMİNİ -->
+            <div class="card card-kds p-3 bg-white mt-3">
+                <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
+                    <h6 class="fw-bold m-0"><i class="fa-solid fa-bolt me-2 text-warning"></i><span id="chartMapEnergyTitle">Yıllara Göre Aylık Şarj Enerji Tüketimi (MWh) ve 2027 Tahmini</span></h6>
+                    <span class="badge bg-light text-dark border" id="chartMapEnergyBadge">2024–2026 Gerçekleşen + 2027 Tahmini</span>
+                </div>
+                <div style="height: 240px; position: relative;">
+                    <canvas id="chartMapEnergyTrend"></canvas>
+                </div>
+            </div>
+        </div>
+
+        <!-- 3. KDS KARAR MOTORU SAYFASI (ORTA DÜZEY YÖNETİCİ) -->
+        <div class="kds-page" id="page-kds">
+
+            <!-- Başlık + Filtreler -->
+            <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+                <div>
+                    <h4 class="fw-bold m-0"><i class="fa-solid fa-brain me-2 text-primary"></i>KDS Karar Motoru</h4>
+                    <small class="text-muted">Talep tahmini ve il bazlı DC soket yatırım önerileri</small>
+                </div>
+                <div class="d-flex align-items-center gap-2 flex-wrap">
+                    <select id="kdsPriorityFilter" class="form-select form-select-sm border-0 bg-white shadow-sm fw-bold p-2" style="width:160px;" onchange="renderKdsByFilter()">
+                        <option value="ALL">Tüm Öncelikler</option>
+                        <option value="Kritik">🔴 Kritik İller</option>
+                        <option value="Öncelikli">🟡 Öncelikli İller</option>
+                        <option value="Dengeli">🟢 Dengeli İller</option>
+                    </select>
+                    <select id="kdsRegionFilter" class="form-select form-select-sm border-0 bg-white shadow-sm fw-bold p-2" style="width:170px;" onchange="renderKdsByFilter()">
+                        <option value="ALL">Tüm Bölgeler</option>
+                        <option value="Marmara">Marmara</option>
+                        <option value="İç Anadolu">İç Anadolu</option>
+                        <option value="Ege">Ege</option>
+                        <option value="Akdeniz">Akdeniz</option>
+                        <option value="Karadeniz">Karadeniz</option>
+                        <option value="Doğu Anadolu">Doğu Anadolu</option>
+                        <option value="Güneydoğu Anadolu">Güneydoğu Anadolu</option>
+                    </select>
+                </div>
+            </div>
+
+            <!-- KDS MODEL PARAMETRELERİ (YÖNETİCİ KONTROLÜ - ETKİLEŞİMLİ ANALİZ) -->
+            <div class="card card-kds p-3 bg-white mb-3 border-start border-4 border-primary">
+                <div class="row g-3 align-items-center">
+                    <div class="col-md-5">
+                        <label class="form-label small fw-bold text-muted mb-1">
+                            <i class="fa-solid fa-arrow-trend-up me-1 text-primary"></i>Beklenen EV Artış Oranı
+                        </label>
+                        <div class="d-flex align-items-center gap-2">
+                            <input type="range" class="form-range flex-grow-1" id="sliderKdsGrowth" min="10" max="100" step="5" value="50" oninput="recalculateKdsModel()">
+                            <span class="badge bg-primary px-3 py-2 fw-bold" id="valKdsGrowth" style="min-width: 68px;">+%50</span>
+                        </div>
+                    </div>
+                    <div class="col-md-5">
+                        <label class="form-label small fw-bold text-muted mb-1">
+                            <i class="fa-solid fa-scale-balanced me-1 text-success"></i>Hedef Hizmet Standardı (Araç / DC)
+                        </label>
+                        <div class="d-flex align-items-center gap-2">
+                            <input type="range" class="form-range flex-grow-1" id="sliderKdsTargetRatio" min="80" max="240" step="10" value="140" oninput="recalculateKdsModel()">
+                            <span class="badge bg-success px-3 py-2 fw-bold" id="valKdsTargetRatio" style="min-width: 96px;">140 Araç/DC</span>
+                        </div>
+                    </div>
+                    <div class="col-md-2 text-end">
+                        <button class="btn btn-sm btn-outline-secondary fw-bold w-100" onclick="resetKdsParams()">
+                            <i class="fa-solid fa-arrows-rotate me-1"></i>Varsayılan
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- KDS KPI KARTLARI -->
+            <div class="row row-cols-1 row-cols-sm-2 row-cols-md-4 g-3 mb-4">
+                <div class="col">
+                    <div class="card card-kds p-3 bg-white border-start border-4 border-danger h-100">
+                        <small class="text-muted"><i class="fa-solid fa-triangle-exclamation me-1 text-danger"></i>Kritik İl Sayısı</small>
+                        <h3 class="m-0 fw-bold text-danger" id="kdsStatKritik">0 İL</h3>
+                        <small class="text-muted" id="kdsStatKritikSub">Acil kapasite gerekenler</small>
+                    </div>
+                </div>
+                <div class="col">
+                    <div class="card card-kds p-3 bg-white border-start border-4 border-warning h-100">
+                        <small class="text-muted"><i class="fa-solid fa-bolt me-1 text-warning"></i>Önerilen Ek DC</small>
+                        <h3 class="m-0 fw-bold text-warning" id="kdsStatDC">0 Soket</h3>
+                        <small class="text-muted">Toplam ilave soket ihtiyacı</small>
+                    </div>
+                </div>
+                <div class="col">
+                    <div class="card card-kds p-3 bg-white border-start border-4 border-secondary h-100">
+                        <small class="text-muted"><i class="fa-solid fa-gauge-high me-1 text-secondary"></i>Müdahalesiz Zirve Risk</small>
+                        <h3 class="m-0 fw-bold text-danger" id="kdsStatEnYuksek">—</h3>
+                        <small class="text-muted">Yatırım yapılmazsa zirve oran</small>
+                    </div>
+                </div>
+                <div class="col">
+                    <div class="card card-kds p-3 bg-white border-start border-4 border-success h-100">
+                        <small class="text-muted"><i class="fa-solid fa-flag-checkered me-1 text-success"></i>Hedeflenen Denge Oranı</small>
+                        <h3 class="m-0 fw-bold text-success" id="kdsStatHedefOran">~140 Araç/DC</h3>
+                        <small class="text-muted">Seçilen Hizmet Standardı</small>
+                    </div>
+                </div>
+            </div>
+
+            <!-- KDS SAYFASI: YILLARA GÖRE AYLIK ARAÇ/DC YOĞUNLUĞU VE 2027 SENARYOSU -->
+            <div class="card card-kds p-3 bg-white mb-3">
+                <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
+                    <h6 class="fw-bold m-0"><i class="fa-solid fa-chart-line me-2 text-danger"></i><span id="chartKdsRatioTitle">Yıllara Göre Aylık Araç / DC Soket Yoğunluğu ve 2027 Senaryosu</span></h6>
+                    <span class="badge bg-light text-dark border" id="chartKdsRatioBadge">Sürgülere Göre Canlı Güncellenir</span>
+                </div>
+                <div style="height: 240px; position: relative;">
+                    <canvas id="chartKdsRatioTrend"></canvas>
+                </div>
+            </div>
+
+            <!-- KDS DETAY TABLOSU -->
+            <div class="card card-kds p-3 bg-white">
+                <div class="d-flex justify-content-between align-items-center mb-3 pb-2 border-bottom">
+                    <span class="fw-bold small text-muted text-uppercase">
+                        <i class="fa-solid fa-table me-2 text-primary"></i>İl Bazlı KDS Öneri Tablosu
+                    </span>
+                    <span class="badge bg-light text-dark border" id="kdsTableCount">0 İl Listeleniyor</span>
+                </div>
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0" style="font-size: 0.85rem;">
+                        <thead class="table-light">
+                            <tr>
+                                <th>#</th>
+                                <th>İl</th>
+                                <th>Bölge</th>
+                                <th>Mevcut EV</th>
+                                <th id="kdsThTahminiEV">Tahmini EV (+%50)</th>
+                                <th>Mevcut DC</th>
+                                <th>Müdahalesiz Risk</th>
+                                <th>Önerilen Ek DC</th>
+                                <th>Trafo Durumu</th>
+                                <th>Öncelik</th>
+                                <th>KDS Gerekçesi</th>
+                            </tr>
+                        </thead>
+                        <tbody id="kdsTableBody">
+                            <tr><td colspan="11" class="text-center text-muted py-3">Veriler yükleniyor...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- 4. LOKASYON SİMÜLATÖRÜ -->
+        <div class="kds-page" id="page-whatif">
+
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <div>
+                    <h4 class="fw-bold m-0"><i class="fa-solid fa-location-crosshairs me-2 text-primary"></i>Nereye Şarj İstasyonu Kurmalıyız?</h4>
+                    <small class="text-muted">Kurulum önceliğinizi ve hedef istasyon adedini seçin; KDS en uygun illeri belirlesin.</small>
+                </div>
+                <div class="d-flex gap-2">
+                    <button class="btn btn-sm btn-primary fw-bold" onclick="openTalepModal()">
+                        <i class="fa-solid fa-paper-plane me-1"></i> İstasyon Kurulum Talebi Bildir
+                    </button>
+                    <button class="btn btn-sm btn-outline-secondary fw-bold" onclick="resetSimulator()">
+                        <i class="fa-solid fa-arrows-rotate me-1"></i> Sıfırla
+                    </button>
+                </div>
+            </div>
+
+            <!-- BASİT KONTROL KARTI -->
+            <div class="card card-kds p-3 bg-white mb-3">
+                <div class="row g-3 align-items-center">
+                    <div class="col-md-5">
+                        <label class="form-label small fw-bold text-muted mb-1"><i class="fa-solid fa-filter me-1 text-primary"></i>Kurulum Önceliği</label>
+                        <select class="form-select bg-light border-0 fw-bold" id="simStrategy" onchange="runLocationSimulator()">
+                            <option value="dengeli">🎯 Dengeli Dağılım (Tüm Kriterler)</option>
+                            <option value="metropol">🏙️ Büyükşehirler & Yoğun Talep (İstanbul, İzmir, Ankara...)</option>
+                            <option value="sarj_colu">📍 Altyapı Açığı Olan İller (En Az İstasyonu Bulunanlar)</option>
+                            <option value="transit">🛣️ Otoyol & Transit Koridorları (Bolu, Sakarya, Afyon...)</option>
+                        </select>
+                    </div>
+                    <div class="col-md-5">
+                        <label class="form-label small fw-bold text-muted mb-1"><i class="fa-solid fa-charging-station me-1 text-warning"></i>Hedef İstasyon Adedi</label>
+                        <div class="d-flex align-items-center gap-2">
+                            <input type="range" class="form-range flex-grow-1" id="sliderTargetStations" min="5" max="100" step="1" value="10" oninput="runLocationSimulator()">
+                            <span class="badge bg-primary px-3 py-2 fw-bold" id="valTargetStations" style="min-width: 90px; font-size: 0.85rem;">10 İstasyon</span>
+                        </div>
+                    </div>
+                    <div class="col-md-2 text-end">
+                        <div class="badge bg-light text-success border border-success px-3 py-2 fw-bold" id="simResultSummaryBadge" style="font-size: 0.8rem;">
+                            <i class="fa-solid fa-check text-success me-1"></i>10 İstasyon Dağıtılıyor
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- SONUÇLAR: SOL LİSTE + SAĞ GRAFİK -->
+            <div class="row g-3">
+
+                <!-- SOL: ÖNERİLEN LOKASYONLAR -->
+                <div class="col-md-7">
+                    <div class="card card-kds p-3 bg-white h-100">
+                        <div class="d-flex justify-content-between align-items-center mb-2 pb-2 border-bottom">
+                            <span class="fw-bold small text-muted text-uppercase">
+                                <i class="fa-solid fa-list-check me-1 text-primary"></i>Önerilen İstasyon Lokasyonları
+                            </span>
+                            <span class="badge bg-light text-primary border" id="simBadgeResultCount">10 İl Seçildi</span>
+                        </div>
+                        <div id="simLocationsList" style="max-height: 460px; overflow-y: auto; padding-right: 4px;">
+                            <!-- JS dolduracak -->
+                        </div>
+                    </div>
+                </div>
+
+                <!-- SAĞ GRAFİK -->
+                <div class="col-md-5">
+                    <div class="card card-kds p-3 bg-white h-100">
+                        <div class="fw-bold small text-muted text-uppercase mb-2 pb-2 border-bottom">
+                            <i class="fa-solid fa-chart-column me-1 text-success"></i>Yeni İstasyon Dağılımı
+                        </div>
+                        <div style="height: 380px; position: relative;">
+                            <canvas id="chartSimComparison"></canvas>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- SİMÜLATÖR SAYFASI: YATIRIM ÖNCESİ VS SONRASI AYLIK ARAÇ/DC YÜKÜ -->
+            <div class="card card-kds p-3 bg-white mt-3">
+                <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
+                    <h6 class="fw-bold m-0"><i class="fa-solid fa-chart-area me-2 text-success"></i><span id="chartSimImpactTitle">Yatırım Öncesi vs Yatırım Sonrası Aylık Araç / DC Yükü (2027 Projeksiyonu)</span></h6>
+                    <span class="badge bg-light text-success border border-success" id="chartSimImpactBadge">Simülasyon Etkisi</span>
+                </div>
+                <div style="height: 240px; position: relative;">
+                    <canvas id="chartSimImpactTrend"></canvas>
+                </div>
+            </div>
+
+        </div>
+
+        <!-- 5. ADMİN YÖNETİM PANELİ -->
+        <div class="kds-page" id="page-admin">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <div>
+                    <h4 class="fw-bold m-0"><i class="fa-solid fa-shield-halved me-2 text-danger"></i>KDS Yönetim & Yetki Masası</h4>
+                    <small class="text-muted">Kullanıcı yetkileri, rol tanımlamaları ve saha analistlerinden gelen istasyon kurulum talepleri</small>
+                </div>
+                <span class="badge bg-danger px-3 py-2 fw-bold" style="font-size: 0.85rem;">
+                    <i class="fa-solid fa-lock-open me-1"></i> Admin Oturumu Aktif
+                </span>
+            </div>
+
+            <!-- ADMİN KPI METRİKLERİ -->
+            <div class="row row-cols-1 row-cols-sm-2 row-cols-md-4 g-3 mb-4">
+                <div class="col">
+                    <div class="card card-kds p-3 bg-white border-start border-4 border-primary h-100">
+                        <small class="text-muted"><i class="fa-solid fa-users me-1 text-primary"></i>Toplam Kullanıcı</small>
+                        <h3 class="m-0 fw-bold" id="adminStatUsers">0</h3>
+                    </div>
+                </div>
+                <div class="col">
+                    <div class="card card-kds p-3 bg-white border-start border-4 border-info h-100">
+                        <small class="text-muted"><i class="fa-solid fa-user-check me-1 text-info"></i>Saha Analisti Sayısı</small>
+                        <h3 class="m-0 fw-bold text-info" id="adminStatAnalysts">0</h3>
+                    </div>
+                </div>
+                <div class="col">
+                    <div class="card card-kds p-3 bg-white border-start border-4 border-warning h-100">
+                        <small class="text-muted"><i class="fa-solid fa-clock me-1 text-warning"></i>Bekleyen Talepler</small>
+                        <h3 class="m-0 fw-bold text-warning" id="adminStatPending">0</h3>
+                    </div>
+                </div>
+                <div class="col">
+                    <div class="card card-kds p-3 bg-white border-start border-4 border-success h-100">
+                        <small class="text-muted"><i class="fa-solid fa-circle-check me-1 text-success"></i>Onaylanan Talepler</small>
+                        <h3 class="m-0 fw-bold text-success" id="adminStatApproved">0</h3>
+                    </div>
+                </div>
+            </div>
+
+            <!-- TALEPLER TABLOSU -->
+            <div class="card card-kds p-3 bg-white mb-4">
+                <div class="d-flex justify-content-between align-items-center mb-3 pb-2 border-bottom">
+                    <h6 class="fw-bold m-0">
+                        <i class="fa-solid fa-inbox me-2 text-primary"></i>Kullanıcılardan Gelen İstasyon Kurulum Talepleri
+                    </h6>
+                    <button class="btn btn-sm btn-outline-primary fw-bold" onclick="loadAdminPage()">
+                        <i class="fa-solid fa-refresh me-1"></i> Yenile
+                    </button>
+                </div>
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0" style="font-size: 0.85rem;">
+                        <thead class="table-light">
+                            <tr>
+                                <th>#</th><th>Talep Eden</th><th>Rolü</th><th>Hedef İl</th>
+                                <th>Bölge</th><th>İstasyon</th><th>DC Soket</th>
+                                <th>Saha Notu</th><th>Tarih</th><th>Durum</th><th>Aksiyon</th>
+                            </tr>
+                        </thead>
+                        <tbody id="adminDemandsTable">
+                            <tr><td colspan="11" class="text-center text-muted py-3">Yükleniyor...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- KULLANICILAR TABLOSU -->
+            <div class="card card-kds p-3 bg-white">
+                <div class="d-flex justify-content-between align-items-center mb-3 pb-2 border-bottom">
+                    <h6 class="fw-bold m-0">
+                        <i class="fa-solid fa-id-card me-2 text-success"></i>Kayıtlı Sistem Kullanıcıları & Sorumluluk Bölgeleri
+                    </h6>
+                </div>
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0" style="font-size: 0.85rem;">
+                        <thead class="table-light">
+                            <tr>
+                                <th>ID</th><th>Kullanıcı Adı</th><th>Ad Soyad</th><th>Rol</th>
+                                <th>Sorumlu İl (FK)</th><th>Bölge</th><th>Talep Sayısı</th>
+                                <th>Kayıt Tarihi</th><th class="text-end">İşlemler</th>
+                            </tr>
+                        </thead>
+                        <tbody id="adminUsersTable">
+                            <tr><td colspan="9" class="text-center text-muted py-3">Yükleniyor...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+    </div>
+</div>
+
+<!-- ============================================================ -->
+<!-- İSTASYON KURULUM TALEBİ MODAL -->
+<!-- ============================================================ -->
+<div class="modal fade" id="talepModal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h6 class="modal-title fw-bold">
+                    <i class="fa-solid fa-paper-plane me-2 text-primary"></i>İstasyon Kurulum Talebi Bildir
+                </h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="mb-3">
+                    <label class="form-label small fw-bold text-muted">Hedef İl</label>
+                    <select class="form-select" id="talepIl">
+                        <option value="">-- İl Seçin --</option>
+                    </select>
+                </div>
+                <div class="row g-2 mb-3">
+                    <div class="col-6">
+                        <label class="form-label small fw-bold text-muted">İstasyon Adedi</label>
+                        <input type="number" class="form-control" id="talepIstasyon" value="1" min="1" oninput="syncTalepDC()">
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small fw-bold text-muted">DC Soket Sayısı (1 İst. = 4 DC)</label>
+                        <input type="number" class="form-control bg-light fw-bold" id="talepDC" value="4" readonly>
+                    </div>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label small fw-bold text-muted">Saha Notu / Öncelik Gerekçesi</label>
+                    <textarea class="form-control" id="talepNot" rows="3" placeholder="Bu bölgede neden yeni istasyon kurulması gerekiyor?"></textarea>
+                </div>
+                <div id="talepSonuc" class="alert" style="display:none;"></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">İptal</button>
+                <button type="button" class="btn btn-primary fw-bold" onclick="submitTalep()">
+                    <i class="fa-solid fa-paper-plane me-1"></i> Talebi Gönder
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/leaflet.heat@0.2.0/dist/leaflet-heat.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
